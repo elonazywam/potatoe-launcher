@@ -44,10 +44,7 @@ MUTED = "#A3A3AE"
 DIM = "#7A7A85"
 
 # Własna obsługa kółka myszy (App._on_wheel) - domyślna w customtkinter na Linuksie gubi zdarzenia nad dziećmi ramki
-try:
-    ctk.CTkScrollableFrame._mouse_wheel_all = lambda self, event: None
-except Exception:  # noqa: BLE001
-    pass
+# wlasna obsluga scrolla ponizej
 APP_DIR = Path(__file__).resolve().parent
 
 ctk.set_appearance_mode("dark")
@@ -255,8 +252,12 @@ class TargetDialog(ctk.CTkToplevel):
         self.ok_btn.grid(row=0, column=1, padx=(6, 0), sticky="ew")
         self._count()
         try:
-            self.after(150, self.grab_set)
-        except Exception:  # noqa: BLE001
+            self.lift()
+            self.attributes("-topmost", True)
+            self.after(100, lambda: self.attributes("-topmost", False))
+            self.after(100, self.grab_set)
+            self.after(150, self.focus_force)
+        except Exception:
             pass
 
     def _pick(self, pred):
@@ -392,19 +393,28 @@ class App(*_BaseApp):
     def _on_wheel(self, event, direction=None):
         try:
             w = self.winfo_containing(event.x_root, event.y_root)
-        except Exception:  # noqa: BLE001  (znany błąd Tk przy rozwijanych menu)
-            return
+        except Exception:
+            w = getattr(event, "widget", None)
         if direction is None:
             direction = 1 if getattr(event, "delta", 0) > 0 else -1
-        while w is not None:
-            if isinstance(w, ctk.CTkScrollableFrame):
-                canvas = w._parent_canvas
-                if canvas.yview() != (0.0, 1.0):
-                    canvas.yview_scroll(-direction * 2, "units")
+        cur = w
+        while cur is not None:
+            canvas = getattr(cur, "_parent_canvas", None) or getattr(cur, "_canvas", None)
+            if canvas is not None and hasattr(canvas, "yview_scroll"):
+                try:
+                    first, last = canvas.yview()
+                    if (first, last) != (0.0, 1.0):
+                        canvas.yview_scroll(-direction * 3, "units")
+                        return "break"
+                except Exception:
+                    pass
+            if cur.__class__.__name__ in ("Canvas", "CTkCanvas", "CTkScrollableFrame"):
+                try:
+                    cur.yview_scroll(-direction * 3, "units")
                     return "break"
-            if isinstance(w, tk.Text):
-                return
-            w = getattr(w, "master", None)
+                except Exception:
+                    pass
+            cur = getattr(cur, "master", None)
 
     def _setup_font(self):
         """Wybiera najładniejszą dostępną czcionkę systemową."""
@@ -679,7 +689,7 @@ class App(*_BaseApp):
         self.greet.configure(text=f"Witaj z powrotem, {nick}!")
         key = (self.cfg.get("skin_path"), slim, nick)
         if key != getattr(self, "_hero_key", None):
-            pil = icons.hero(skin, slim, nick, 780, 270)
+            pil = icons.hero(skin, slim, "", 780, 270) if "hero" in dir(icons) else skin.resize((780, 270))
             self._hero_img = ctk.CTkImage(light_image=pil, dark_image=pil, size=(780, 270))
             self.hero_lbl.configure(image=self._hero_img)
             self._hero_key = key
@@ -1523,6 +1533,7 @@ class App(*_BaseApp):
         self.gallery.grid(row=4, column=0, columnspan=2, sticky="ew")
         self._gallery_imgs = []
         self.refresh_skin_preview()
+        self.after(500, self._fix_skins_scroll)
         threading.Thread(target=self._load_gallery, daemon=True).start()
         return page
 
