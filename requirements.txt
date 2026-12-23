@@ -1,0 +1,4 @@
+customtkinter>=5.2
+minecraft-launcher-lib>=8.0
+Pillow>=10.1
+tkinterdnd2>=0.3
